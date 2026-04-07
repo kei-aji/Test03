@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>需要予測システム</title>
+
+  <!-- ==============================
+       Chart.js CDN
+  ============================== -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <!-- ==============================
+       スタイル
+  ============================== -->
+  <style>
+    /* ============================================================
+       CSS Variables（デザイントークン）
+    ============================================================ */
+    :root {
+      /* カラー */
+      --color-primary:        #4472C4;
+      --color-primary-dark:   #2f5496;
+      --color-primary-light:  #d9e2f3;
+      --color-accent:         #ED7D31;
+      --color-bg:             #F5F5F5;
+      --color-surface:        #ffffff;
+      --color-border:         #d9d9d9;
+      --color-text:           #333333;
+      --color-text-muted:     #666666;
+      --color-error:          #c0392b;
+      --color-success:        #27ae60;
+
+      /* グラフ系 */
+      --color-chart-actual:   #4472C4;   /* 実績値（青） */
+      --color-chart-forecast: #ED7D31;   /* 予測値（オレンジ） */
+      --color-chart-ci:       #aaaaaa;   /* 信頼区間（グレー） */
+
+      /* タイポグラフィ */
+      --font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+      --font-size-sm:   0.85rem;
+      --font-size-base: 1rem;
+      --font-size-lg:   1.125rem;
+      --font-size-xl:   1.375rem;
+
+      /* スペーシング */
+      --space-xs:  0.25rem;
+      --space-sm:  0.5rem;
+      --space-md:  1rem;
+      --space-lg:  1.5rem;
+      --space-xl:  2rem;
+
+      /* カード */
+      --card-radius:  8px;
+      --card-shadow:  0 2px 8px rgba(0, 0, 0, 0.08);
+      --card-padding: var(--space-lg);
+
+      /* トランジション */
+      --transition: 300ms ease;
+    }
+
+    /* ============================================================
+       リセット・ベース
+    ============================================================ */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: var(--font-family);
+      font-size: var(--font-size-base);
+      color: var(--color-text);
+      background-color: var(--color-bg);
+      line-height: 1.6;
+    }
+
+    /* ============================================================
+       ヘッダー
+    ============================================================ */
+    header {
+      background-color: var(--color-primary);
+      color: #ffffff;
+      padding: var(--space-md) var(--space-xl);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    header h1 {
+      font-size: var(--font-size-xl);
+      font-weight: 600;
+      letter-spacing: 0.03em;
+    }
+
+    /* ============================================================
+       メインレイアウト（2カラム：コントロール左 / グラフ右）
+    ============================================================ */
+    main {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      grid-template-rows: auto auto 1fr;
+      grid-template-areas:
+        "tabs       tabs"
+        "timerange  timerange"
+        "panel      chart";
+      gap: var(--space-lg);
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: var(--space-lg) var(--space-xl);
+    }
+
+    /* ============================================================
+       カード共通スタイル
+    ============================================================ */
+    .card {
+      background-color: var(--color-surface);
+      border-radius: var(--card-radius);
+      box-shadow: var(--card-shadow);
+      padding: var(--card-padding);
+      transition: box-shadow var(--transition);
+    }
+
+    .card:hover {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    }
+
+    /* ============================================================
+       タブセクション
+    ============================================================ */
+    #tab-section {
+      grid-area: tabs;
+    }
+
+    .tab-list {
+      display: flex;
+      gap: var(--space-xs);
+      border-bottom: 2px solid var(--color-border);
+      padding-bottom: 0;
+      list-style: none;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      padding: var(--space-sm) var(--space-lg);
+      border: none;
+      border-bottom: 3px solid transparent;
+      background: transparent;
+      font-family: var(--font-family);
+      font-size: var(--font-size-base);
+      color: var(--color-text-muted);
+      cursor: pointer;
+      border-radius: var(--card-radius) var(--card-radius) 0 0;
+      transition: color var(--transition), border-color var(--transition), background-color var(--transition);
+      margin-bottom: -2px;
+    }
+
+    .tab-btn:hover {
+      color: var(--color-primary);
+      background-color: var(--color-primary-light);
+    }
+
+    .tab-btn.active {
+      color: var(--color-primary);
+      border-bottom-color: var(--color-primary);
+      font-weight: 600;
+    }
+
+    /* ============================================================
+       時間範囲切り替えボタン
+    ============================================================ */
+    #time-range-section {
+      grid-area: timerange;
+    }
+
+    .time-range-group {
+      display: flex;
+      gap: var(--space-sm);
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .time-range-group label {
+      font-size: var(--font-size-sm);
+      color: var(--color-text-muted);
+      margin-right: var(--space-xs);
+    }
+
+    .btn-range {
+      padding: var(--space-xs) var(--space-md);
+      border: 1px solid var(--color-border);
+      border-radius: 20px;
+      background-color: var(--color-surface);
+      font-family: var(--font-family);
+      font-size: var(--font-size-sm);
+      color: var(--color-text);
+      cursor: pointer;
+      transition: background-color var(--transition), color var(--transition), border-color var(--transition), transform var(--transition);
+    }
+
+    .btn-range:hover {
+      background-color: var(--color-primary-light);
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+      transform: translateY(-1px);
+    }
+
+    .btn-range.active {
+      background-color: var(--color-primary);
+      border-color: var(--color-primary);
+      color: #ffffff;
+    }
+
+    /* ============================================================
+       グラフ表示エリア
+    ============================================================ */
+    #chart-section {
+      grid-area: chart;
+    }
+
+    .chart-wrapper {
+      position: relative;
+      width: 100%;
+      height: 420px;
+    }
+
+    #forecastChart {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* ============================================================
+       シミュレーション制御パネル
+    ============================================================ */
+    #simulation-panel {
+      grid-area: panel;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-md);
+    }
+
+    /* フォームグループ */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+    }
+
+    .form-group label {
+      font-size: var(--font-size-sm);
+      font-weight: 600;
+      color: var(--color-text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .form-group select,
+    .form-group input[type="number"],
+    .form-group input[type="date"] {
+      width: 100%;
+      padding: var(--space-sm) var(--space-md);
+      border: 1px solid var(--color-border);
+      border-radius: 4px;
+      font-family: var(--font-family);
+      font-size: var(--font-size-base);
+      color: var(--color-text);
+      background-color: var(--color-surface);
+      transition: border-color var(--transition), box-shadow var(--transition);
+      appearance: none;
+    }
+
+    .form-group select:focus,
+    .form-group input:focus {
+      outline: none;
+      border-color: var(--color-primary);
+      box-shadow: 0 0 0 3px rgba(68, 114, 196, 0.15);
+    }
+
+    /* セレクトボックス矢印 */
+    .select-wrapper {
+      position: relative;
+    }
+
+    .select-wrapper::after {
+      content: "▾";
+      position: absolute;
+      right: var(--space-md);
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+      color: var(--color-text-muted);
+      font-size: var(--font-size-sm);
+    }
+
+    /* ラジオ・チェックボックスグループ */
+    .radio-group,
+    .checkbox-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+    }
+
+    .radio-group label,
+    .checkbox-group label {
+      display: flex;
+      align-items: center;
+      gap: var(--space-xs);
+      font-size: var(--font-size-sm);
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: normal;
+      cursor: pointer;
+      color: var(--color-text);
+    }
+
+    /* 予測実行ボタン */
+    .btn-primary {
+      width: 100%;
+      padding: var(--space-md);
+      background-color: var(--color-primary);
+      color: #ffffff;
+      border: none;
+      border-radius: var(--card-radius);
+      font-family: var(--font-family);
+      font-size: var(--font-size-lg);
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color var(--transition), transform var(--transition), box-shadow var(--transition);
+    }
+
+    .btn-primary:hover {
+      background-color: var(--color-primary-dark);
+      transform: translateY(-2px);
+      box-shadow: 0 4px 12px rgba(68, 114, 196, 0.35);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+      box-shadow: none;
+    }
+
+    .btn-primary:disabled {
+      background-color: var(--color-border);
+      cursor: not-allowed;
+      transform: none;
+      box-shadow: none;
+    }
+
+    /* セカンダリボタン（エクスポート等） */
+    .btn-secondary {
+      padding: var(--space-sm) var(--space-md);
+      background-color: transparent;
+      color: var(--color-primary);
+      border: 1px solid var(--color-primary);
+      border-radius: 4px;
+      font-family: var(--font-family);
+      font-size: var(--font-size-sm);
+      cursor: pointer;
+      transition: background-color var(--transition), color var(--transition), transform var(--transition);
+    }
+
+    .btn-secondary:hover {
+      background-color: var(--color-primary);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+
+    /* ============================================================
+       プログレスバー
+    ============================================================ */
+    .progress-container {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+    }
+
+    .progress-label {
+      font-size: var(--font-size-sm);
+      color: var(--color-text-muted);
+    }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background-color: var(--color-border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-bar__fill {
+      height: 100%;
+      background-color: var(--color-primary);
+      border-radius: 4px;
+      width: 0%;
+      transition: width var(--transition);
+      animation: progress-pulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes progress-pulse {
+      0%   { opacity: 1; }
+      50%  { opacity: 0.6; }
+      100% { opacity: 1; }
+    }
+
+    /* 非表示状態 */
+    .progress-container.hidden {
+      display: none;
+    }
+
+    /* ============================================================
+       精度指標エリア
+    ============================================================ */
+    .metrics-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: var(--font-size-sm);
+    }
+
+    .metrics-table th,
+    .metrics-table td {
+      padding: var(--space-sm) var(--space-md);
+      text-align: left;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .metrics-table th {
+      background-color: var(--color-bg);
+      font-weight: 600;
+      color: var(--color-text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .metrics-table td {
+      color: var(--color-text);
+      transition: background-color var(--transition);
+    }
+
+    .metrics-table tr:hover td {
+      background-color: var(--color-primary-light);
+    }
+
+    /* ============================================================
+       スピナー（予測実行中）
+    ============================================================ */
+    .spinner {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 3px solid var(--color-primary-light);
+      border-top-color: var(--color-primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: var(--space-sm);
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .spinner.hidden {
+      display: none;
+    }
+
+    /* ============================================================
+       トースト通知
+    ============================================================ */
+    .toast {
+      position: fixed;
+      bottom: var(--space-xl);
+      right: var(--space-xl);
+      padding: var(--space-md) var(--space-lg);
+      border-radius: var(--card-radius);
+      background-color: var(--color-text);
+      color: #ffffff;
+      font-size: var(--font-size-sm);
+      box-shadow: var(--card-shadow);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity var(--transition), transform var(--transition);
+      pointer-events: none;
+      z-index: 200;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .toast.error   { background-color: var(--color-error); }
+    .toast.success { background-color: var(--color-success); }
+
+    /* ============================================================
+       レスポンシブ（タブレット: 1024px以下）
+    ============================================================ */
+    @media (max-width: 1024px) {
+      main {
+        grid-template-columns: 260px 1fr;
+        padding: var(--space-md);
+        gap: var(--space-md);
+      }
+    }
+
+    /* ============================================================
+       レスポンシブ（モバイル: 768px以下）
+    ============================================================ */
+    @media (max-width: 768px) {
+      header {
+        padding: var(--space-md);
+      }
+
+      header h1 {
+        font-size: var(--font-size-lg);
+      }
+
+      main {
+        grid-template-columns: 1fr;
+        grid-template-areas:
+          "tabs"
+          "timerange"
+          "chart"
+          "panel";
+        padding: var(--space-md);
+        gap: var(--space-md);
+      }
+
+      .chart-wrapper {
+        height: 280px;
+      }
+
+      .tab-list {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .tab-btn {
+        white-space: nowrap;
+        padding: var(--space-sm) var(--space-md);
+      }
+
+      .time-range-group {
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        padding-bottom: var(--space-xs);
+      }
+
+      .btn-range {
+        white-space: nowrap;
+      }
+
+      .toast {
+        left: var(--space-md);
+        right: var(--space-md);
+        bottom: var(--space-md);
+      }
+    }
+
+    /* ============================================================
+       シミュレーション制御パネル
+    ============================================================ */
+
+    .panel-title {
+      font-size: var(--font-size-sm);
+      font-weight: 700;
+      color: var(--color-text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: var(--space-md);
+    }
+
+    /* ステータスバッジ行 */
+    .sim-status-row {
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+      margin-bottom: var(--space-md);
+    }
+
+    .sim-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 10px;
+      border-radius: 12px;
+      font-size: var(--font-size-sm);
+      font-weight: 600;
+      transition: background-color var(--transition), color var(--transition);
+    }
+
+    /* 停止中 */
+    .sim-badge[data-state="stopped"] {
+      background-color: #eeeeee;
+      color: var(--color-text-muted);
+    }
+
+    /* 実行中：点滅インジケーター付き */
+    .sim-badge[data-state="running"] {
+      background-color: #e6f4ea;
+      color: var(--color-success);
+    }
+
+    .sim-badge[data-state="running"]::before {
+      content: '';
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--color-success);
+      animation: live-pulse 1.2s ease-in-out infinite;
+    }
+
+    @keyframes live-pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50%       { opacity: 0.4; transform: scale(0.7); }
+    }
+
+    .sim-tick-count {
+      font-size: var(--font-size-sm);
+      color: var(--color-text-muted);
+      margin-left: auto;
+    }
+
+    /* 開始 / 停止 / リセット ボタン行 */
+    .sim-btn-row {
+      display: flex;
+      gap: var(--space-sm);
+    }
+
+    .btn-sim {
+      flex: 1;
+      padding: var(--space-sm) 0;
+      border: 1px solid var(--color-border);
+      border-radius: 4px;
+      font-family: var(--font-family);
+      font-size: var(--font-size-sm);
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color var(--transition), color var(--transition),
+                  border-color var(--transition), transform var(--transition),
+                  opacity var(--transition);
+    }
+
+    .btn-sim:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    .btn-sim:active:not(:disabled) {
+      transform: translateY(0);
+    }
+
+    .btn-sim:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* 開始ボタン */
+    .btn-sim--start {
+      background-color: var(--color-success);
+      border-color: var(--color-success);
+      color: #ffffff;
+    }
+
+    .btn-sim--start:hover:not(:disabled) {
+      background-color: #1e8449;
+      border-color: #1e8449;
+    }
+
+    /* 停止ボタン */
+    .btn-sim--stop {
+      background-color: var(--color-error);
+      border-color: var(--color-error);
+      color: #ffffff;
+    }
+
+    .btn-sim--stop:hover:not(:disabled) {
+      background-color: #922b21;
+      border-color: #922b21;
+    }
+
+    /* リセットボタン */
+    .btn-sim--reset {
+      background-color: var(--color-surface);
+      color: var(--color-text);
+    }
+
+    .btn-sim--reset:hover:not(:disabled) {
+      background-color: var(--color-bg);
+      border-color: var(--color-text-muted);
+    }
+
+    /* 更新速度スライダー */
+    .speed-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: linear-gradient(
+        to right,
+        var(--color-primary) 0%,
+        var(--color-primary) var(--slider-pct, 20%),
+        var(--color-border) var(--slider-pct, 20%),
+        var(--color-border) 100%
+      );
+      outline: none;
+      cursor: pointer;
+      margin-top: var(--space-xs);
+    }
+
+    .speed-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background-color: var(--color-primary);
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+      cursor: pointer;
+      transition: transform var(--transition), box-shadow var(--transition);
+    }
+
+    .speed-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+      box-shadow: 0 2px 8px rgba(68, 114, 196, 0.4);
+    }
+
+    .speed-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background-color: var(--color-primary);
+      border: 2px solid #ffffff;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+      cursor: pointer;
+    }
+
+    /* 速度ラベル行 */
+    .sim-speed-hint {
+      font-weight: 400;
+      color: var(--color-text-muted);
+      margin-left: var(--space-xs);
+    }
+
+    .speed-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--color-text-muted);
+      margin-top: 2px;
+    }
+
+    /* 統計情報の更新フラッシュアニメーション */
+    @keyframes stat-flash {
+      0%   { background-color: var(--color-primary-light); }
+      100% { background-color: transparent; }
+    }
+
+    .stat-updated {
+      animation: stat-flash 600ms ease-out forwards;
+    }
+
+    /* ============================================================
+       詳細展開（メトリクスパネル アコーディオン）
+    ============================================================ */
+
+    .metrics-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      user-select: none;
+      margin-bottom: var(--space-sm);
+    }
+
+    .metrics-header:hover .panel-title {
+      color: var(--color-primary);
+    }
+
+    .btn-expand {
+      background: none;
+      border: none;
+      font-size: var(--font-size-sm);
+      color: var(--color-text-muted);
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+      transition: color var(--transition), transform var(--transition);
+    }
+
+    .btn-expand:hover {
+      color: var(--color-primary);
+    }
+
+    /* アコーディオン本体 */
+    #metrics-body {
+      overflow: hidden;
+      max-height: 300px;
+      opacity: 1;
+      transition: max-height var(--transition), opacity var(--transition);
+    }
+
+    #metrics-body.collapsed {
+      max-height: 0;
+      opacity: 0;
+    }
+
+    /* ▲ → ▼ のアニメーション */
+    .btn-expand.collapsed {
+      transform: rotate(180deg);
+    }
+
+    /* ============================================================
+       グラフエリア：凡例・空状態
+    ============================================================ */
+
+    /* グラフ上のカスタム凡例行 */
+    .chart-legend {
+      display: flex;
+      gap: var(--space-md);
+      flex-wrap: wrap;
+      margin-bottom: var(--space-sm);
+      font-size: var(--font-size-sm);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* グラフデータなし時のプレースホルダー */
+    .chart-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--color-text-muted);
+      font-size: var(--font-size-sm);
+      gap: var(--space-sm);
+    }
+
+    .chart-empty-icon {
+      font-size: 2rem;
+      opacity: 0.4;
+    }
+
+    /* ============================================================
+       タブ切り替えトランジション
+    ============================================================ */
+
+    /* グラフエリアのフェード基底 */
+    #chart-section {
+      transition: opacity var(--transition), transform var(--transition);
+    }
+
+    /* フェードアウト：JS が .chart-fade-out を付与したとき */
+    #chart-section.chart-fade-out {
+      opacity: 0;
+      transform: translateY(6px);
+      pointer-events: none; /* フェード中の誤操作を防ぐ */
+    }
+
+    /* フェードイン：JS が .chart-fade-in を付与したとき */
+    #chart-section.chart-fade-in {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* タブボタンのフォーカスリング（キーボード操作用） */
+    .tab-btn:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* aria-selected 状態と .active を連動させる（冗長性排除） */
+    .tab-btn[aria-selected="true"] {
+      color: var(--color-primary);
+      border-bottom-color: var(--color-primary);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==============================
+       ヘッダー
+  ============================== -->
+  <header>
+    <h1>需要予測システム</h1>
+  </header>
+
+  <!-- ==============================
+       メインコンテンツ
+  ============================== -->
+  <main>
+
+    <!-- ----------------------------
+         タブセクション（全体 / 品種切り替え）
+    ----------------------------- -->
+    <section id="tab-section">
+      <ul class="tab-list" role="tablist">
+        <!-- 全体タブ -->
+        <li><button class="tab-btn active" role="tab" data-tab="all">全体</button></li>
+        <!-- 品種タブ（商品A / 商品B / 商品C / 小売売上） -->
+        <li><button class="tab-btn" role="tab" data-tab="product_a">商品A（消費財）</button></li>
+        <li><button class="tab-btn" role="tab" data-tab="product_b">商品B（食品）</button></li>
+        <li><button class="tab-btn" role="tab" data-tab="product_c">商品C（電子機器）</button></li>
+        <li><button class="tab-btn" role="tab" data-tab="retail_sales">小売売上</button></li>
+      </ul>
+    </section>
+
+    <!-- ----------------------------
+         時間範囲切り替えボタン
+    ----------------------------- -->
+    <section id="time-range-section">
+      <div class="card" style="padding: var(--space-md);">
+        <div class="time-range-group">
+          <label>表示期間：</label>
+          <!-- 直近30日 / 直近3ヶ月 / 直近1年 / 全期間 / カスタム -->
+          <button class="btn-range active" data-range="30d">直近30日</button>
+          <button class="btn-range" data-range="3m">直近3ヶ月</button>
+          <button class="btn-range" data-range="1y">直近1年</button>
+          <button class="btn-range" data-range="all">全期間</button>
+          <button class="btn-range" data-range="custom">カスタム</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ----------------------------
+         グラフ表示エリア
+         - 実績値（青線）
+         - 予測値（オレンジ線）
+         - 信頼区間（グレー帯）
+    ----------------------------- -->
+    <section id="chart-section">
+      <div class="card">
+        <!-- プログレスバー（予測実行中に表示） -->
+        <div class="progress-container hidden" id="progress-container">
+          <span class="progress-label">
+            <span class="spinner" id="spinner"></span>予測を実行中...
+          </span>
+          <div class="progress-bar">
+            <div class="progress-bar__fill" id="progress-fill"></div>
+          </div>
+        </div>
+        <!-- グラフ本体 -->
+        <div class="chart-wrapper">
+          <canvas id="forecastChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- ----------------------------
+         シミュレーション制御パネル
+         - データセット選択
+         - 予測期間設定（次30日 / 次3ヶ月 / カスタム）
+         - 季節性設定（日次 / 週次 / 月次）
+         - モデル選択（移動平均 / 指数平滑化 / ARIMA）
+         - 信頼区間設定（90% / 95% / 99%）
+         - 予測実行ボタン
+         - 精度指標表示エリア（MAPE / RMSE / R²）
+    ----------------------------- -->
+    <section id="simulation-panel">
+
+      <!-- ----------------------------
+           シミュレーション制御
+      ----------------------------- -->
+      <div class="card" id="sim-control-card">
+        <p class="panel-title">シミュレーション</p>
+
+        <!-- ステータスバッジ -->
+        <div class="sim-status-row">
+          <span class="sim-badge" id="sim-badge" data-state="stopped">停止中</span>
+          <span class="sim-tick-count" id="sim-tick-count">更新回数: 0</span>
+        </div>
+
+        <!-- 開始 / 停止 / リセット ボタン -->
+        <div class="sim-btn-row">
+          <button class="btn-sim btn-sim--start" id="sim-start-btn" type="button">
+            ▶ 開始
+          </button>
+          <button class="btn-sim btn-sim--stop" id="sim-stop-btn" type="button" disabled>
+            ■ 停止
+          </button>
+          <button class="btn-sim btn-sim--reset" id="sim-reset-btn" type="button">
+            ↺ リセット
+          </button>
+        </div>
+
+        <!-- 更新速度スライダー（0.5x〜3x） -->
+        <div class="form-group" style="margin-top: var(--space-md);">
+          <label for="sim-speed-slider">
+            更新速度：<span id="sim-speed-label">1.0x</span>
+            <span class="sim-speed-hint">（5.0秒ごと）</span>
+          </label>
+          <input
+            type="range"
+            id="sim-speed-slider"
+            min="0.5" max="3" step="0.5"
+            value="1"
+            class="speed-slider"
+          />
+          <div class="speed-ticks">
+            <span>0.5x</span><span>1x</span><span>1.5x</span>
+            <span>2x</span><span>2.5x</span><span>3x</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- データセット選択 -->
+      <div class="card">
+        <div class="form-group">
+          <label for="dataset-select">データセット</label>
+          <div class="select-wrapper">
+            <select id="dataset-select">
+              <option value="">--- 選択してください ---</option>
+              <option value="product_a">商品A（消費財・日次）</option>
+              <option value="product_b">商品B（食品・週次）</option>
+              <option value="product_c">商品C（電子機器・月次）</option>
+              <option value="retail_sales">小売売上（月次・百万円）</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 予測期間設定 -->
+      <div class="card">
+        <div class="form-group">
+          <label>予測期間</label>
+          <div class="radio-group">
+            <label><input type="radio" name="forecast-period" value="30d" checked> 次30日</label>
+            <label><input type="radio" name="forecast-period" value="3m"> 次3ヶ月</label>
+            <label><input type="radio" name="forecast-period" value="custom"> カスタム</label>
+          </div>
+        </div>
+
+        <!-- 季節性設定 -->
+        <div class="form-group" style="margin-top: var(--space-md);">
+          <label for="seasonality-select">季節性周期</label>
+          <div class="select-wrapper">
+            <select id="seasonality-select">
+              <option value="daily">日次</option>
+              <option value="weekly">週次</option>
+              <option value="monthly">月次</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- モデル選択 -->
+      <div class="card">
+        <div class="form-group">
+          <label>予測モデル</label>
+          <div class="select-wrapper">
+            <select id="model-select">
+              <option value="auto">自動選択</option>
+              <option value="ma">単純移動平均</option>
+              <option value="es">指数平滑化</option>
+              <option value="arima">ARIMA</option>
+              <option value="lgbm">LightGBM</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 信頼区間設定 -->
+        <div class="form-group" style="margin-top: var(--space-md);">
+          <label>信頼区間</label>
+          <div class="radio-group">
+            <label><input type="radio" name="confidence" value="90"> 90%</label>
+            <label><input type="radio" name="confidence" value="95" checked> 95%</label>
+            <label><input type="radio" name="confidence" value="99"> 99%</label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 予測実行ボタン -->
+      <button class="btn-primary" id="run-forecast-btn" type="button">
+        予測を実行
+      </button>
+
+      <!-- データ統計表示エリア（詳細展開） -->
+      <div class="card" id="metrics-panel">
+        <!-- クリックで展開/折りたたみ -->
+        <div class="metrics-header" id="metrics-toggle" role="button" tabindex="0"
+             aria-expanded="true" aria-controls="metrics-body">
+          <p class="panel-title" style="margin:0">データ統計</p>
+          <button class="btn-expand" type="button" aria-label="統計を折りたたむ">▲</button>
+        </div>
+        <div id="metrics-body">
+          <table class="metrics-table">
+            <thead>
+              <tr>
+                <th>項目</th>
+                <th>値</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>データ件数</td><td id="metric-mape">--</td></tr>
+              <tr><td>需要レンジ</td><td id="metric-rmse">--</td></tr>
+              <tr><td>平均需要</td><td id="metric-r2">--</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ==============================
+       トースト通知（JS で .show を付け外し）
+  ============================== -->
+  <div class="toast" id="toast" role="alert" aria-live="assertive"></div>
+
+  <!-- ==============================
+       スクリプト
+  ============================== -->
+  <script>
+    'use strict';
+
+    /* ============================================================
+       定数定義
+    ============================================================ */
+
+    /**
+     * SKU マスタ定義
+     * 各 SKU の需要スケール・季節性・トレンドを一元管理する。
+     * 追加の SKU が必要な場合はここにエントリを追加するだけで
+     * 以降の生成関数が自動的に対応する。
+     */
+    const SKU_CONFIG = {
+      SKU1: {
+        label:        '商品A（消費財）',
+        baseMin:       500,   // 需要下限（中規模）
+        baseMax:      1000,   // 需要上限（中規模）
+        trendPerDay:   0.05,  // 1日あたりの線形トレンド増分
+        seasonalAmp:   0.15,  // 季節性振幅（base の ±15%）
+        noiseSigma:    0.05,  // ランダムノイズの標準偏差比（±5%）
+        weekPattern:  [1.00, 0.95, 1.00, 1.05, 1.10, 1.30, 1.20],
+        //              月    火    水    木    金    土    日
+      },
+      SKU2: {
+        label:        '商品B（食品）',
+        baseMin:      1000,   // 需要下限（大規模）
+        baseMax:      5000,   // 需要上限（大規模）
+        trendPerDay:   0.10,
+        seasonalAmp:   0.25,  // 食品は季節変動が大きい（±25%）
+        noiseSigma:    0.08,
+        weekPattern:  [0.90, 0.85, 0.90, 0.95, 1.10, 1.40, 1.30],
+      },
+      SKU3: {
+        label:        '商品C（電子機器）',
+        baseMin:       100,   // 需要下限（小規模）
+        baseMax:       500,   // 需要上限（小規模）
+        trendPerDay:   0.20,  // 電子機器は長期トレンドが強い
+        seasonalAmp:   0.10,
+        noiseSigma:    0.06,
+        weekPattern:  [1.00, 0.98, 1.00, 1.02, 1.05, 0.80, 0.70],
+        //  電子機器は週末に需要が落ちる傾向
+      },
+    };
+
+    /**
+     * 時系列生成の粒度定義
+     * interval: 日付を進めるミリ秒数
+     * points:   生成するデータ点数
+     * label:    UI 表示用ラベル
+     */
+    const GRANULARITY = {
+      daily:   { interval: 1000 * 60 * 60 * 24,      points: 365, label: '日次（1年）'  },
+      weekly:  { interval: 1000 * 60 * 60 * 24 * 7,  points:  52, label: '週次（1年）'  },
+      monthly: { interval: 1000 * 60 * 60 * 24 * 30, points:  24, label: '月次（2年）'  },
+    };
+
+    /* ============================================================
+       ユーティリティ関数
+    ============================================================ */
+
+    /**
+     * 正規分布乱数を生成する（Box-Muller 変換）
+     * Math.random() の一様分布をガウス分布に変換することで、
+     * 実際の需要変動に近い「中央付近に集中したノイズ」を得る。
+     *
+     * @returns {number} 平均 0・標準偏差 1 の正規乱数
+     */
+    function randNormal() {
+      let u = 0, v = 0;
+      // u, v が厳密に 0 だと log(0) になるため再抽選する
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    /**
+     * 指定範囲 [min, max] の一様乱数を返す
+     *
+     * @param {number} min - 最小値
+     * @param {number} max - 最大値
+     * @returns {number}
+     */
+    function randBetween(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    /**
+     * 値を小数点以下で丸め、0 未満にならないよう保証する
+     *
+     * @param {number} value  - 元の値
+     * @param {number} digits - 小数点以下桁数（デフォルト 0 = 整数）
+     * @returns {number}
+     */
+    function clampPositive(value, digits = 0) {
+      const factor = Math.pow(10, digits);
+      return Math.max(0, Math.round(value * factor) / factor);
+    }
+
+    /**
+     * Date オブジェクトを "YYYY-MM-DD" 形式の文字列に変換する
+     *
+     * @param {Date} date
+     * @returns {string}
+     */
+    function formatDate(date) {
+      const y = date.getFullYear();
+      const m = String(date.getMonth() + 1).padStart(2, '0');
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    /* ============================================================
+       コア生成関数
+    ============================================================ */
+
+    /**
+     * 1 SKU 分の時系列需要データを生成する。
+     *
+     * 生成ロジック：
+     *   demand(t) = base
+     *             + trend(t)          … 線形トレンド
+     *             + seasonal(t)       … 年次季節性（sin 波）
+     *             + weekday(t)        … 曜日パターン（日次のみ有効）
+     *             + noise(t)          … ガウスノイズ
+     *
+     * @param {string} skuKey      - SKU_CONFIG のキー（'SKU1' | 'SKU2' | 'SKU3'）
+     * @param {string} granularity - 'daily' | 'weekly' | 'monthly'
+     * @param {Date}   startDate   - 時系列の開始日
+     * @returns {Array<{date: string, demand: number}>}
+     */
+    function generateSkuTimeSeries(skuKey, granularity, startDate) {
+      const cfg    = SKU_CONFIG[skuKey];
+      const gran   = GRANULARITY[granularity];
+
+      // ベース需要: [baseMin, baseMax] の中央付近からランダムに決定
+      const base = randBetween(cfg.baseMin, cfg.baseMax);
+
+      const result = [];
+
+      for (let i = 0; i < gran.points; i++) {
+        // ---- 日付計算 ----
+        const currentDate = new Date(startDate.getTime() + i * gran.interval);
+        const dayOfYear   = Math.floor(
+          (currentDate - new Date(currentDate.getFullYear(), 0, 0)) /
+          (1000 * 60 * 60 * 24)
+        );
+        const dayOfWeek = currentDate.getDay(); // 0=日, 1=月, ..., 6=土
+
+        // ---- トレンド成分 ----
+        // 経過日数に比例して需要が緩やかに増加する線形トレンド
+        const elapsedDays = i * (gran.interval / (1000 * 60 * 60 * 24));
+        const trend = cfg.trendPerDay * elapsedDays;
+
+        // ---- 年次季節性成分 ----
+        // sin 波で 1 年周期の季節変動を表現する。
+        // 夏（dayOfYear ≈ 180）付近でピーク、冬でトラフになる。
+        const seasonalPhase = (2 * Math.PI * dayOfYear) / 365;
+        const seasonal = base * cfg.seasonalAmp * Math.sin(seasonalPhase);
+
+        // ---- 曜日成分（日次粒度のみ有効）----
+        // 週次・月次では曜日の概念が薄れるため 1.0 で中立化する。
+        const weekdayFactor = (granularity === 'daily')
+          ? cfg.weekPattern[dayOfWeek]
+          : 1.0;
+
+        // ---- ガウスノイズ成分 ----
+        // σ = base * noiseSigma として現実的なゆらぎを付与する。
+        const noise = base * cfg.noiseSigma * randNormal();
+
+        // ---- 合成 ----
+        const rawDemand = (base + trend + seasonal) * weekdayFactor + noise;
+
+        result.push({
+          date:   formatDate(currentDate),
+          demand: clampPositive(rawDemand), // 負値を防止し整数化
+        });
+      }
+
+      return result;
+    }
+
+    /**
+     * 全 SKU（SKU1〜SKU3）の時系列データを一括生成する。
+     *
+     * @param {string} granularity - 'daily' | 'weekly' | 'monthly'
+     * @param {Date}   [startDate] - 省略時は 2022-01-01 を使用
+     * @returns {Object} { SKU1: [...], SKU2: [...], SKU3: [...] }
+     */
+    function generateAllSkuData(granularity, startDate) {
+      const start = startDate || new Date('2022-01-01');
+      const data  = {};
+
+      for (const skuKey of Object.keys(SKU_CONFIG)) {
+        data[skuKey] = generateSkuTimeSeries(skuKey, granularity, start);
+      }
+
+      return data;
+    }
+
+    /**
+     * 指定 SKU・粒度の統計サマリを計算する。
+     * UI の「精度指標」欄に初期値として表示する用途で使う。
+     *
+     * @param {Array<{date: string, demand: number}>} series - 時系列配列
+     * @returns {{ count: number, min: number, max: number, mean: number }}
+     */
+    function calcStats(series) {
+      if (!series || series.length === 0) {
+        return { count: 0, min: 0, max: 0, mean: 0 };
+      }
+      const values = series.map(d => d.demand);
+      const sum    = values.reduce((a, b) => a + b, 0);
+      return {
+        count: values.length,
+        min:   Math.min(...values),
+        max:   Math.max(...values),
+        mean:  Math.round(sum / values.length),
+      };
+    }
+
+    /* ============================================================
+       初期データの生成と格納
+       アプリ起動時に3粒度 × 3SKU = 9 本の時系列を生成してキャッシュする。
+       グラフ描画・エクスポート等は appData から参照する。
+    ============================================================ */
+
+    /**
+     * アプリケーションのグローバルデータストア
+     *
+     * 構造:
+     *   appData.raw[granularity][skuKey] = Array<{date, demand}>
+     *   appData.stats[granularity][skuKey] = { count, min, max, mean }
+     *   appData.config.granularity  … 現在選択中の粒度
+     *   appData.config.activeSku    … 現在選択中の SKU キー（null = 全体）
+     */
+    const appData = {
+      raw:    {},
+      stats:  {},
+      config: {
+        granularity: 'daily',
+        activeSku:   null,
+        rangeKey:    'all',  // 表示期間フィルタ: '30d' | '3m' | '1y' | 'all'
+      },
+    };
+
+    // --- 全粒度・全 SKU のデータを生成してキャッシュ ---
+    (function initData() {
+      const START_DATE = new Date('2022-01-01');
+
+      for (const gran of Object.keys(GRANULARITY)) {
+        appData.raw[gran]   = {};
+        appData.stats[gran] = {};
+
+        for (const skuKey of Object.keys(SKU_CONFIG)) {
+          const series = generateSkuTimeSeries(skuKey, gran, START_DATE);
+          appData.raw[gran][skuKey]   = series;
+          appData.stats[gran][skuKey] = calcStats(series);
+        }
+      }
+
+      console.group('[需要予測システム] 初期データ生成完了');
+      for (const gran of Object.keys(GRANULARITY)) {
+        for (const skuKey of Object.keys(SKU_CONFIG)) {
+          const s = appData.stats[gran][skuKey];
+          console.log(
+            `${gran.padEnd(8)} | ${skuKey} | ` +
+            `件数=${s.count}  min=${s.min}  max=${s.max}  mean=${s.mean}`
+          );
+        }
+      }
+      console.groupEnd();
+    })();
+
+    /* ============================================================
+       グラフ描画モジュール
+    ============================================================ */
+
+    /** Chart.js インスタンスをグローバルに保持（再描画時に update() で更新） */
+    let chartInstance = null;
+
+    /**
+     * SKU ごとのグラフカラー定義。
+     * 実績値・境界色・塗りつぶしの3要素を1オブジェクトで管理する。
+     */
+    const SKU_COLORS = {
+      SKU1: { border: '#4472C4', bg: 'rgba(68,114,196,0.12)'  },  // 青
+      SKU2: { border: '#ED7D31', bg: 'rgba(237,125,49,0.12)'  },  // オレンジ
+      SKU3: { border: '#70AD47', bg: 'rgba(112,173,71,0.12)'  },  // 緑
+    };
+
+    /**
+     * 時系列配列を表示期間フィルタで末尾 N 点にスライスする。
+     *
+     * 変換ルール（粒度に応じて点数を換算）：
+     *   '30d' → 30日 ÷ 粒度日数
+     *   '3m'  → 90日 ÷ 粒度日数
+     *   '1y'  → 365日 ÷ 粒度日数
+     *   'all' → 全点をそのまま返す
+     *
+     * @param {Array<{date:string, demand:number}>} series - 元の時系列
+     * @param {string} rangeKey - '30d' | '3m' | '1y' | 'all'
+     * @param {string} gran     - 'daily' | 'weekly' | 'monthly'
+     * @returns {Array<{date:string, demand:number}>}
+     */
+    function filterByRange(series, rangeKey, gran) {
+      if (rangeKey === 'all' || !series.length) return series;
+
+      const intervalDays = GRANULARITY[gran].interval / (1000 * 60 * 60 * 24);
+      const rangeDays = { '30d': 30, '3m': 90, '1y': 365 }[rangeKey];
+      if (!rangeDays) return series;
+
+      const points = Math.max(1, Math.ceil(rangeDays / intervalDays));
+      return series.slice(-points);
+    }
+
+    /**
+     * Chart.js でグラフを描画する。
+     * 既にインスタンスが存在する場合は datasets を差し替えて update() する。
+     * （destroy → new Chart は重いため避ける）
+     *
+     * @param {string|null} skuKey - 'SKU1' | 'SKU2' | 'SKU3' | null（全体）
+     * @param {string}      gran   - 'daily' | 'weekly' | 'monthly'
+     */
+    function renderChart(skuKey, gran) {
+      const canvas = document.getElementById('forecastChart');
+      if (!canvas) return;
+
+      const rangeKey = appData.config.rangeKey || 'all';
+
+      // 描画対象 SKU を決定
+      const targets = skuKey ? [skuKey] : Object.keys(SKU_CONFIG);
+
+      // 全 SKU 共通の X 軸ラベル（最初の SKU の日付列を使用）
+      const baseSeries = filterByRange(
+        appData.raw[gran][targets[0]], rangeKey, gran
+      );
+      const labels = baseSeries.map(p => p.date);
+
+      // datasets を構築
+      const datasets = targets.map(key => {
+        const filtered = filterByRange(appData.raw[gran][key], rangeKey, gran);
+        const color    = SKU_COLORS[key];
+        const isSingle = targets.length === 1;
+
+        return {
+          label:           SKU_CONFIG[key].label,
+          data:            filtered.map(p => p.demand),
+          borderColor:     color.border,
+          backgroundColor: isSingle ? color.bg : 'transparent',
+          borderWidth:     2,
+          // 点数が多いときはドットを非表示にしてパフォーマンスを確保
+          pointRadius:     filtered.length > 80 ? 0 : 2,
+          pointHoverRadius: 5,
+          tension:         0.3,
+          fill:            isSingle,  // 単一 SKU 表示時のみ塗りつぶし
+        };
+      });
+
+      // --- 既存インスタンスがあればデータだけ差し替え ---
+      if (chartInstance) {
+        chartInstance.data.labels   = labels;
+        chartInstance.data.datasets = datasets;
+        chartInstance.update('none');  // アニメーションなしで更新（リアルタイム向け）
+        return;
+      }
+
+      // --- 初回：インスタンスを生成 ---
+      chartInstance = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive:          true,
+          maintainAspectRatio: false,
+          animation: { duration: 400 },  // 初回描画のみアニメーション
+
+          interaction: {
+            mode:      'index',
+            intersect: false,
+          },
+
+          plugins: {
+            legend: {
+              display:  true,
+              position: 'top',
+              labels: {
+                font:        { family: getComputedStyle(document.body).fontFamily },
+                boxWidth:    12,
+                padding:     16,
+                usePointStyle: true,
+              },
+            },
+            tooltip: {
+              backgroundColor: 'rgba(30,30,30,0.85)',
+              padding:         10,
+              callbacks: {
+                // 数値をカンマ区切りで表示
+                label: ctx =>
+                  ` ${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()}`,
+              },
+            },
+          },
+
+          scales: {
+            x: {
+              ticks: {
+                maxTicksLimit: 8,
+                maxRotation:   0,
+                font: { size: 11 },
+                // ラベルが多い場合は間引き表示
+                callback: function(val, index, ticks) {
+                  return ticks.length > 30
+                    ? (index % Math.ceil(ticks.length / 8) === 0 ? this.getLabelForValue(val) : '')
+                    : this.getLabelForValue(val);
+                },
+              },
+              grid: { color: 'rgba(0,0,0,0.05)' },
+            },
+            y: {
+              beginAtZero: false,
+              ticks: {
+                font: { size: 11 },
+                callback: val => val.toLocaleString(),
+              },
+              grid: { color: 'rgba(0,0,0,0.05)' },
+            },
+          },
+        },
+      });
+    }
+
+    /* ============================================================
+       トースト通知モジュール
+    ============================================================ */
+
+    /** 自動非表示タイマーの ID（多重表示時にクリアするため保持） */
+    let toastTimer = null;
+
+    /**
+     * 画面右下にトースト通知を表示する。
+     * 既存のトーストが表示中の場合は即座に差し替える。
+     *
+     * @param {string} message  - 表示するメッセージ
+     * @param {'default'|'success'|'error'} [type='default'] - 通知の種類
+     * @param {number} [duration=3000] - 自動非表示までのミリ秒
+     */
+    function showToast(message, type = 'default', duration = 3000) {
+      const toast = document.getElementById('toast');
+      if (!toast) return;
+
+      // 前のタイマーをキャンセル（連続表示に対応）
+      if (toastTimer) {
+        clearTimeout(toastTimer);
+        toastTimer = null;
+      }
+
+      // 種別クラスをリセットしてから再付与
+      toast.className = 'toast';
+      toast.textContent = message;
+      if (type === 'success') toast.classList.add('success');
+      if (type === 'error')   toast.classList.add('error');
+
+      // 2 フレーム跨いで .show を付与することでトランジションを確実に発火させる
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => toast.classList.add('show'));
+      });
+
+      // duration ms 後に非表示にする
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+        toastTimer = null;
+      }, duration);
+    }
+
+    /* ============================================================
+       時間範囲切り替えモジュール
+    ============================================================ */
+
+    /**
+     * 時間範囲ボタンのイベントリスナーを登録する。
+     * イベント委譲で時間範囲セクション全体を監視する。
+     */
+    function initTimeRangeListeners() {
+      const section = document.getElementById('time-range-section');
+      if (!section) return;
+
+      section.addEventListener('click', (event) => {
+        const btn = event.target.closest('.btn-range');
+        if (!btn) return;
+
+        const rangeKey = btn.dataset.range;
+
+        // カスタムは現状未実装なのでトーストで通知
+        if (rangeKey === 'custom') {
+          showToast('カスタム期間設定は近日実装予定です', 'default', 2500);
+          return;
+        }
+
+        // アクティブクラスを切り替え
+        section.querySelectorAll('.btn-range').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        // appData に反映してグラフを再描画
+        appData.config.rangeKey = rangeKey;
+        renderChart(appData.config.activeSku, appData.config.granularity);
+
+        const labelMap = { '30d': '直近30日', '3m': '直近3ヶ月', '1y': '直近1年', 'all': '全期間' };
+        console.log(`[TimeRange] "${labelMap[rangeKey] || rangeKey}" に切り替え`);
+      });
+
+      console.log('[TimeRange] イベントリスナー設定完了');
+    }
+
+    /* ============================================================
+       詳細展開モジュール（メトリクスパネル アコーディオン）
+    ============================================================ */
+
+    /**
+     * メトリクスパネルの展開/折りたたみを初期化する。
+     * ヘッダー行クリックまたはキーボード（Enter/Space）で切り替わる。
+     */
+    function initDetailsPanel() {
+      const toggle = document.getElementById('metrics-toggle');
+      const body   = document.getElementById('metrics-body');
+      const btn    = toggle ? toggle.querySelector('.btn-expand') : null;
+      if (!toggle || !body) return;
+
+      function togglePanel() {
+        const isCollapsed = body.classList.toggle('collapsed');
+        if (btn) btn.classList.toggle('collapsed', isCollapsed);
+        toggle.setAttribute('aria-expanded', String(!isCollapsed));
+        btn && btn.setAttribute('aria-label',
+          isCollapsed ? '統計を展開する' : '統計を折りたたむ'
+        );
+      }
+
+      // クリックとキーボード（Enter / Space）の両方に対応
+      toggle.addEventListener('click', togglePanel);
+      toggle.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          togglePanel();
+        }
+      });
+
+      console.log('[Details] メトリクスパネル初期化完了');
+    }
+
+    /* ============================================================
+       タブ切り替えモジュール
+    ============================================================ */
+
+    /**
+     * タブの data-tab 値と appData のキーを対応づけるマッピング。
+     * 'all' は全 SKU を重ねて表示する特殊モード（activeSku = null）。
+     * それ以外は SKU_CONFIG のキーに 1:1 で対応する。
+     *
+     * HTML 側の data-tab 属性値を変更した際は、ここだけ更新すればよい。
+     */
+    const TAB_TO_SKU = {
+      all:          null,    // 全体（全 SKU 重ね表示）
+      product_a:   'SKU1',
+      product_b:   'SKU2',
+      product_c:   'SKU3',
+      retail_sales: null,    // 将来の小売売上データ用（暫定 null）
+    };
+
+    /**
+     * タブ切り替え時にグラフエリアへフェードアニメーションを適用するため、
+     * chart-section に付与するクラス名。
+     * CSS 側で .chart-fade-out / .chart-fade-in のトランジションを定義する。
+     */
+    const FADE_OUT_CLASS = 'chart-fade-out';
+    const FADE_IN_CLASS  = 'chart-fade-in';
+
+    // DOM 参照をキャッシュ（毎回 querySelector しないようにする）
+    const tabButtons    = document.querySelectorAll('.tab-btn');
+    const chartSection  = document.getElementById('chart-section');
+    const datasetSelect = document.getElementById('dataset-select');
+
+    /**
+     * 指定タブをアクティブ化し、関連する UI を更新する。
+     *
+     * 処理フロー：
+     *   1. 全タブから .active を除去
+     *   2. クリックされたタブに .active を付与
+     *   3. appData.config.activeSku を更新
+     *   4. グラフエリアにフェードアウト → データ更新 → フェードイン
+     *   5. サイドパネルのデータセット選択を同期
+     *
+     * @param {HTMLElement} clickedBtn - クリックされたタブボタン要素
+     */
+    function activateTab(clickedBtn) {
+      const tabKey = clickedBtn.dataset.tab;
+
+      // --- 既にアクティブなタブの場合は何もしない ---
+      if (clickedBtn.classList.contains('active')) return;
+
+      // --- 1. 全タブの .active を除去 ---
+      tabButtons.forEach(btn => {
+        btn.classList.remove('active');
+        btn.setAttribute('aria-selected', 'false');
+      });
+
+      // --- 2. クリックタブを .active に ---
+      clickedBtn.classList.add('active');
+      clickedBtn.setAttribute('aria-selected', 'true');
+
+      // --- 3. appData を更新 ---
+      const nextSku = TAB_TO_SKU[tabKey] ?? null;
+      appData.config.activeSku = nextSku;
+
+      console.log(
+        `[Tab] "${tabKey}" → activeSku: ${nextSku ?? '全体（全 SKU）'}`
+      );
+
+      // --- 4. グラフエリアをフェードアウト → 内容更新 → フェードイン ---
+      chartSection.classList.add(FADE_OUT_CLASS);
+      chartSection.classList.remove(FADE_IN_CLASS);
+
+      // フェードアウト完了後（300ms）にデータとグラフを切り替える
+      setTimeout(() => {
+        renderChart(nextSku, appData.config.granularity);
+        updateStatsDisplay(nextSku);
+
+        // フェードイン開始
+        chartSection.classList.remove(FADE_OUT_CLASS);
+        chartSection.classList.add(FADE_IN_CLASS);
+      }, 300);
+
+      // --- 5. サイドパネルのデータセット選択を同期 ---
+      syncDatasetSelect(tabKey);
+    }
+
+    /**
+     * サイドパネルのデータセット選択ドロップダウンをタブと同期させる。
+     * ユーザーがタブを切り替えると select も自動的に追従する。
+     *
+     * @param {string} tabKey - TAB_TO_SKU のキー
+     */
+    function syncDatasetSelect(tabKey) {
+      if (!datasetSelect) return;
+
+      // data-tab 値と select の option value は同じ命名規則なので直接マップできる
+      const matchingOption = datasetSelect.querySelector(`option[value="${tabKey}"]`);
+      if (matchingOption) {
+        datasetSelect.value = tabKey;
+      } else {
+        // 'all' など option に存在しないキーは選択解除
+        datasetSelect.value = '';
+      }
+    }
+
+    /**
+     * タブリストにイベントリスナーを設定する。
+     * イベント委譲（event delegation）を使い、タブ追加時の再登録を不要にする。
+     */
+    function initTabListeners() {
+      const tabList = document.querySelector('.tab-list');
+      if (!tabList) {
+        console.warn('[Tab] .tab-list が見つかりません');
+        return;
+      }
+
+      tabList.addEventListener('click', (event) => {
+        // クリックされた要素またはその祖先の .tab-btn を探す
+        const btn = event.target.closest('.tab-btn');
+        if (!btn) return;  // タブボタン以外のクリックは無視
+
+        activateTab(btn);
+      });
+
+      // キーボードアクセシビリティ：左右矢印キーでタブ移動
+      tabList.addEventListener('keydown', (event) => {
+        const btns = [...tabButtons];
+        const currentIndex = btns.findIndex(b => b.classList.contains('active'));
+
+        let nextIndex = currentIndex;
+        if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % btns.length;
+        if (event.key === 'ArrowLeft')  nextIndex = (currentIndex - 1 + btns.length) % btns.length;
+        if (nextIndex === currentIndex) return;
+
+        event.preventDefault();
+        btns[nextIndex].focus();
+        activateTab(btns[nextIndex]);
+      });
+
+      console.log('[Tab] イベントリスナー設定完了');
+    }
+
+    /* ============================================================
+       リアルタイム更新モジュール（SimulationController）
+    ============================================================ */
+
+    /**
+     * シミュレーション設定定数
+     * BASE_INTERVAL_MS: 速度 1x のときの更新間隔（ミリ秒）
+     * SPEED_MIN / SPEED_MAX: スライダーの入力範囲
+     * MAX_DISPLAY_POINTS: グラフに表示する最大データ点数（古いものを先頭から削除）
+     */
+    const SIM_CONFIG = {
+      BASE_INTERVAL_MS:  5000,
+      SPEED_MIN:         0.5,
+      SPEED_MAX:         3.0,
+      SPEED_STEP:        0.5,
+      MAX_DISPLAY_POINTS: 60,  // 直近 60 点をグラフに表示
+    };
+
+    /**
+     * シミュレーションの実行状態を保持するオブジェクト。
+     * timerId: setInterval の戻り値（null = 停止中）
+     * tickCount: 累計更新回数
+     * speedMultiplier: 現在の速度倍率
+     * initialSnapshot: リセット用の初期データスナップショット
+     */
+    const simState = {
+      timerId:         null,
+      tickCount:       0,
+      speedMultiplier: 1.0,
+      initialSnapshot: null,  // reset() 用に init 時のデータをコピーしておく
+    };
+
+    /* ----------------------------------------------------------
+       内部ユーティリティ
+    ---------------------------------------------------------- */
+
+    /**
+     * 現在の速度倍率から更新間隔（ms）を計算する。
+     * 倍率が高いほど間隔が短くなる（速くなる）。
+     *
+     * @returns {number} 更新間隔（ミリ秒）
+     */
+    function calcInterval() {
+      return Math.round(SIM_CONFIG.BASE_INTERVAL_MS / simState.speedMultiplier);
+    }
+
+    /**
+     * 既存の時系列末尾に続く「次の 1 データ点」を生成する。
+     * 前回末尾値を基準にして小さなランダムウォークを適用するため、
+     * 急激なジャンプが起きない滑らかな連続性が生まれる。
+     *
+     * アルゴリズム：
+     *   nextValue = lastValue × (1 + drift) + noise
+     *     drift : 微小トレンド（SKU ごとの trendPerDay を日換算）
+     *     noise : ガウスノイズ（σ = lastValue × noiseSigma）
+     *
+     * @param {string} skuKey    - 'SKU1' | 'SKU2' | 'SKU3'
+     * @param {string} gran      - 'daily' | 'weekly' | 'monthly'
+     * @returns {{ date: string, demand: number }}
+     */
+    function generateNextPoint(skuKey, gran) {
+      const cfg    = SKU_CONFIG[skuKey];
+      const series = appData.raw[gran][skuKey];
+      const last   = series[series.length - 1];
+
+      // --- 次の日付を計算 ---
+      const lastDate = new Date(last.date);
+      const nextDate = new Date(lastDate.getTime() + GRANULARITY[gran].interval);
+
+      // --- ランダムウォーク ---
+      const daysElapsed = GRANULARITY[gran].interval / (1000 * 60 * 60 * 24);
+      const drift = cfg.trendPerDay * daysElapsed * 0.001; // 微小ドリフト
+      const noise = last.demand * cfg.noiseSigma * randNormal();
+
+      // 季節性（年間 sin 波を継続）
+      const dayOfYear = Math.floor(
+        (nextDate - new Date(nextDate.getFullYear(), 0, 0)) / (1000 * 60 * 60 * 24)
+      );
+      const seasonal = last.demand * cfg.seasonalAmp * 0.05
+                       * Math.sin((2 * Math.PI * dayOfYear) / 365);
+
+      // 前回値を基準にした次の需要
+      const nextDemand = clampPositive(last.demand * (1 + drift) + seasonal + noise);
+
+      return { date: formatDate(nextDate), demand: nextDemand };
+    }
+
+    /* ----------------------------------------------------------
+       統計情報 UI 更新
+    ---------------------------------------------------------- */
+
+    /**
+     * 精度指標テーブルの表示を更新する。
+     * 現在は統計サマリ（件数・最小・最大・平均）を表示し、
+     * 値が変わったセルに stat-flash アニメーションを適用する。
+     *
+     * @param {string} skuKey - 対象 SKU（null の場合は全 SKU の合算）
+     */
+    function updateStatsDisplay(skuKey) {
+      const gran = appData.config.granularity;
+
+      // null（全体）の場合は SKU1 を代表として表示
+      const targetKey = skuKey || 'SKU1';
+      const stats = appData.stats[gran][targetKey];
+      if (!stats) return;
+
+      const cellMap = {
+        'metric-mape': `${stats.count} 件`,
+        'metric-rmse': `${stats.min.toLocaleString()} 〜 ${stats.max.toLocaleString()}`,
+        'metric-r2':   stats.mean.toLocaleString(),
+      };
+
+      for (const [id, value] of Object.entries(cellMap)) {
+        const cell = document.getElementById(id);
+        if (!cell) continue;
+        if (cell.textContent !== value) {
+          cell.textContent = value;
+          // 更新フラッシュ：クラスをいったん削除して再付与
+          cell.classList.remove('stat-updated');
+          void cell.offsetWidth; // reflow を強制して animation をリセット
+          cell.classList.add('stat-updated');
+        }
+      }
+    }
+
+    /* ----------------------------------------------------------
+       シミュレーション本体
+    ---------------------------------------------------------- */
+
+    /**
+     * 1 ティック（更新サイクル）の処理。
+     * setInterval から毎回呼ばれる。
+     *
+     * 処理内容：
+     *   1. アクティブな SKU（単一 or 全）に新データ点を追加
+     *   2. 最大表示点数を超えた場合は先頭を削除（スライディングウィンドウ）
+     *   3. stats を再計算
+     *   4. グラフを再描画（renderChart が実装済みの場合）
+     *   5. UI の統計情報・更新回数を更新
+     */
+    function tick() {
+      const gran    = appData.config.granularity;
+      const activeSku = appData.config.activeSku;
+
+      // 対象 SKU リスト：null（全体）なら全 SKU を更新
+      const targets = activeSku
+        ? [activeSku]
+        : Object.keys(SKU_CONFIG);
+
+      for (const skuKey of targets) {
+        const newPoint = generateNextPoint(skuKey, gran);
+        const series   = appData.raw[gran][skuKey];
+
+        // 新データ点を末尾に追加
+        series.push(newPoint);
+
+        // スライディングウィンドウ：MAX_DISPLAY_POINTS を超えたら先頭を捨てる
+        if (series.length > SIM_CONFIG.MAX_DISPLAY_POINTS) {
+          series.shift();
+        }
+
+        // stats を再計算
+        appData.stats[gran][skuKey] = calcStats(series);
+      }
+
+      // 更新回数をインクリメント
+      simState.tickCount += 1;
+
+      // --- UI 更新 ---
+      document.getElementById('sim-tick-count').textContent =
+        `更新回数: ${simState.tickCount}`;
+
+      updateStatsDisplay(activeSku);
+
+      // グラフをリアルタイム更新（update('none') でアニメーションなし）
+      renderChart(activeSku, gran);
+
+      console.log(
+        `[Sim] tick #${simState.tickCount} | ` +
+        `targets: [${targets.join(', ')}] | ` +
+        `gran: ${gran} | interval: ${calcInterval()}ms`
+      );
+    }
+
+    /* ----------------------------------------------------------
+       公開 API：開始 / 停止 / リセット
+    ---------------------------------------------------------- */
+
+    /**
+     * シミュレーションを開始する。
+     * 既に実行中の場合は何もしない（二重起動防止）。
+     * 開始直後に 1 回 tick() を即時実行して、
+     * ユーザーが最初の更新まで待たなくて済むようにする。
+     */
+    function simStart() {
+      if (simState.timerId !== null) return; // 既に実行中
+
+      // 即時 1 ティック
+      tick();
+
+      // 以降は interval で繰り返す
+      simState.timerId = setInterval(tick, calcInterval());
+
+      // UI 状態を「実行中」へ
+      setSimUiState('running');
+
+      console.log(
+        `[Sim] 開始 | speed: ${simState.speedMultiplier}x | interval: ${calcInterval()}ms`
+      );
+    }
+
+    /**
+     * シミュレーションを停止する。
+     * setInterval をクリアし、UI を「停止中」に戻す。
+     */
+    function simStop() {
+      if (simState.timerId === null) return; // 既に停止中
+
+      clearInterval(simState.timerId);
+      simState.timerId = null;
+
+      setSimUiState('stopped');
+
+      console.log('[Sim] 停止');
+    }
+
+    /**
+     * シミュレーションをリセットする。
+     * 初期スナップショットにデータを巻き戻し、
+     * 更新回数・UI をすべて初期状態に戻す。
+     * 実行中の場合は先に停止してからリセットする。
+     */
+    function simReset() {
+      // 実行中なら停止
+      simStop();
+
+      // データを初期スナップショットに復元
+      if (simState.initialSnapshot) {
+        for (const gran of Object.keys(GRANULARITY)) {
+          for (const skuKey of Object.keys(SKU_CONFIG)) {
+            // スナップショットは深コピーなので参照を分けて復元する
+            appData.raw[gran][skuKey] =
+              simState.initialSnapshot[gran][skuKey].map(p => ({ ...p }));
+            appData.stats[gran][skuKey] =
+              calcStats(appData.raw[gran][skuKey]);
+          }
+        }
+      }
+
+      // カウンターをリセット
+      simState.tickCount = 0;
+      document.getElementById('sim-tick-count').textContent = '更新回数: 0';
+
+      // 統計表示を初期データで更新
+      updateStatsDisplay(appData.config.activeSku);
+
+      // グラフを初期状態に再描画
+      renderChart(appData.config.activeSku, appData.config.granularity);
+
+      showToast('データをリセットしました', 'default', 2000);
+      console.log('[Sim] リセット完了');
+    }
+
+    /* ----------------------------------------------------------
+       速度変更
+    ---------------------------------------------------------- */
+
+    /**
+     * 更新速度を変更する。
+     * 実行中の場合は現在の interval を止めて新しい間隔で再起動する。
+     *
+     * @param {number} newSpeed - 新しい速度倍率（0.5 〜 3.0）
+     */
+    function simSetSpeed(newSpeed) {
+      simState.speedMultiplier = newSpeed;
+
+      // 実行中なら interval を張り直す
+      if (simState.timerId !== null) {
+        clearInterval(simState.timerId);
+        simState.timerId = setInterval(tick, calcInterval());
+      }
+
+      // ヒントラベルを更新
+      const intervalSec = (calcInterval() / 1000).toFixed(1);
+      const hint = document.querySelector('.sim-speed-hint');
+      if (hint) hint.textContent = `（${intervalSec}秒ごと）`;
+
+      // スライダーの塗り分けを更新（CSS カスタムプロパティで制御）
+      const pct = ((newSpeed - SIM_CONFIG.SPEED_MIN) /
+                   (SIM_CONFIG.SPEED_MAX - SIM_CONFIG.SPEED_MIN)) * 100;
+      const slider = document.getElementById('sim-speed-slider');
+      if (slider) slider.style.setProperty('--slider-pct', `${pct}%`);
+
+      console.log(
+        `[Sim] 速度変更 → ${newSpeed}x (${calcInterval()}ms)`
+      );
+    }
+
+    /* ----------------------------------------------------------
+       UI ヘルパー
+    ---------------------------------------------------------- */
+
+    /**
+     * シミュレーションの実行状態に合わせてボタン・バッジの表示を切り替える。
+     *
+     * @param {'running'|'stopped'} state
+     */
+    function setSimUiState(state) {
+      const badge      = document.getElementById('sim-badge');
+      const startBtn   = document.getElementById('sim-start-btn');
+      const stopBtn    = document.getElementById('sim-stop-btn');
+
+      if (state === 'running') {
+        badge.dataset.state   = 'running';
+        badge.textContent     = '実行中';
+        startBtn.disabled     = true;
+        stopBtn.disabled      = false;
+      } else {
+        badge.dataset.state   = 'stopped';
+        badge.textContent     = '停止中';
+        startBtn.disabled     = false;
+        stopBtn.disabled      = true;
+      }
+    }
+
+    /**
+     * シミュレーション制御 UI のイベントリスナーを登録する。
+     * DOMContentLoaded から呼ばれる。
+     */
+    function initSimListeners() {
+      // 開始ボタン
+      document.getElementById('sim-start-btn')
+        .addEventListener('click', simStart);
+
+      // 停止ボタン
+      document.getElementById('sim-stop-btn')
+        .addEventListener('click', simStop);
+
+      // リセットボタン
+      document.getElementById('sim-reset-btn')
+        .addEventListener('click', simReset);
+
+      // 速度スライダー
+      const slider = document.getElementById('sim-speed-slider');
+      slider.addEventListener('input', () => {
+        const val = parseFloat(slider.value);
+        document.getElementById('sim-speed-label').textContent = `${val.toFixed(1)}x`;
+        simSetSpeed(val);
+      });
+
+      // スライダー初期状態の塗り分けを設定
+      simSetSpeed(simState.speedMultiplier);
+
+      console.log('[Sim] イベントリスナー設定完了');
+    }
+
+    /* ============================================================
+       初期化：DOM 構築後に実行する
+    ============================================================ */
+    document.addEventListener('DOMContentLoaded', () => {
+      // タブの aria 属性を初期化（HTML に書かなくてよいよう JS で付与）
+      tabButtons.forEach((btn, i) => {
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', btn.classList.contains('active') ? 'true' : 'false');
+        btn.setAttribute('tabindex', btn.classList.contains('active') ? '0' : '-1');
+      });
+
+      // タブリスナー登録
+      initTabListeners();
+
+      // デフォルトは「全体」タブがアクティブ（HTML 上で .active 付与済み）
+      // data を確認してコンソールに表示
+      const defaultBtn = document.querySelector('.tab-btn.active');
+      if (defaultBtn) {
+        const defaultTab = defaultBtn.dataset.tab;
+        appData.config.activeSku = TAB_TO_SKU[defaultTab] ?? null;
+        console.log(
+          `[Tab] デフォルトタブ: "${defaultTab}" / activeSku: ${appData.config.activeSku ?? '全体'}`
+        );
+      }
+
+      // -------------------------------------------------------
+      // シミュレーション初期化
+      // -------------------------------------------------------
+
+      // リセット用に初期データの深コピーをスナップショットとして保存する。
+      // 後から simReset() が呼ばれたときに、この時点の状態へ巻き戻す。
+      simState.initialSnapshot = {};
+      for (const gran of Object.keys(GRANULARITY)) {
+        simState.initialSnapshot[gran] = {};
+        for (const skuKey of Object.keys(SKU_CONFIG)) {
+          simState.initialSnapshot[gran][skuKey] =
+            appData.raw[gran][skuKey].map(p => ({ ...p }));
+        }
+      }
+
+      // シミュレーション制御ボタン・スライダーのリスナーを登録
+      initSimListeners();
+
+      // 時間範囲ボタンのリスナーを登録
+      initTimeRangeListeners();
+
+      // 詳細展開（メトリクスパネル）を初期化
+      initDetailsPanel();
+
+      // 初期グラフを描画（全 SKU・全期間）
+      renderChart(appData.config.activeSku, appData.config.granularity);
+
+      // 初期統計を表示
+      updateStatsDisplay(appData.config.activeSku);
+
+      // 要件：「開始状態で初期化」— ページ読み込み直後に自動スタート
+      simStart();
+
+      // 起動トーストを表示
+      showToast('シミュレーションを開始しました', 'success', 2500);
+
+      console.log('[App] 初期化完了 / シミュレーション自動開始');
+    });
+  </script>
+
+</body>
+</html>
